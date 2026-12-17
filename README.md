@@ -22,9 +22,8 @@
 </p>
 
 > [!IMPORTANT]
-> **Data Engineering Focus & Role of the Web Simulator:**  
-> This repository is a **Data Engineering & Cloud Architecture** project. The core deliverables are the **Google BigQuery Medallion Lakehouse (`ferrostats_bronze` $\to$ `ferrostats_silver` $\to$ `ferrostats_gold`)**, the **Google Dataform SQLX pipeline & Data Quality assertions**, the **analytical SQL window functions (Pareto 80/20, Burn Rate, DOI, ROP)**, and the **<$1/mo GCP FinOps architecture**.  
-> Because a streaming data pipeline requires an upstream transactional source, a lightweight web simulator (`/pos` and `/`) was generated via **Spec-Driven Development (SDD)** strictly to act as a **synthetic OLTP event producer** feeding live sales and inventory movements into BigQuery Bronze.
+> **End-to-End Architecture Scope (Data Lakehouse + Operational POS/Warehouse App):**  
+> This repository combines a **Google Cloud Medallion Data Lakehouse (`ferrostats_bronze` $\to$ `ferrostats_silver` $\to$ `ferrostats_gold`)**, **Google Dataform SQLX + Data Quality assertions**, **analytical SQL window functions (Pareto 80/20, Burn Rate, DOI, ROP)**, and **<$1/mo GCP FinOps** with a full-stack **FastAPI + SQLite WAL + Vanilla HTML/CSS/JS** operational layer (`/pos` cashier checkout & `/` warehouse aisle audit) built under **Spec-Driven Development (SDD)** to generate and stream live OLTP events into BigQuery Bronze.
 
 ---
 
@@ -188,17 +187,17 @@ By replacing persistent Cloud SQL instances (~$25/mo) and Serverless VPC Connect
 
 ---
 
-## 5. Engineering Authorship & Spec-Driven Development (SDD) Transparency
+## 5. Engineering Ownership & Spec-Driven Development (SDD) Workflow
 
-To clearly distinguish **Data Engineering ownership** from **AI-assisted frontend scaffolding**, the table below documents how each layer of the repository was built:
+Every layer of the platform—from the GCP Data Lakehouse to the FastAPI backend and POS/Warehouse frontend—was designed and governed through formal specifications ([`specs/`](specs/)) and end-to-end automated verification:
 
 | Layer / Component | Engineering Ownership | Implementation Details |
 |---|---|---|
 | **BigQuery Medallion Architecture (`Bronze` / `Silver` / `Gold`)** | **100% Designed & Engineered by Author**<br>*(Diego Alejandro Escobar Barahona)* | Dataset topology, table grains, `QUALIFY ROW_NUMBER()` deduplication, and Star Schema modeling (`fct_daily_sales`, `mart_inventory_pareto_abc`, `dim_products`). |
 | **Dataform SQLX DAG, Assertions & Analytical Window SQL** | **100% Engineered by Author**<br>*(Diego Alejandro Escobar Barahona)* | Declarative `.sqlx` definitions, `uniqueKey`/`nonNull`/`rowConditions` quality gates, and 80/20 Pareto / Burn Rate / DOI / ROP window formulas. |
-| **GCP FinOps Policy, IAM Metadata Streaming & Cloud Deployment** | **100% Engineered by Author**<br>*(Diego Alejandro Escobar Barahona)* | Zero-cost architecture design, metadata OAuth REST ingestion (`bigquery_sync.py`), Artifact Registry pruning (`deploy_gcp.ps1`), and Looker Studio dashboard. |
-| **OLTP Data Contracts, 3NF Schema & ACID Concurrency Rules** | **Specified by Author via SDD ([`specs/`](specs/))**<br>+ *Verified via Automated QA (`smoke_test.py`)* | Formal specification of 3NF tables, `BEGIN IMMEDIATE` locking, guarded stock updates, and `transaction_uuid` idempotency. |
-| **Web Simulator UI (`app/static/*.html`, `*.js`, `*.css`)** | **SDD + AI-Generated Scaffolding**<br>*(Governed by [`spec_05`](specs/spec_05_commit_5_frontend_bi_pos_and_mobile.md))* | Because the author's focus is **Data Engineering** (not frontend web design), the HTML/CSS/JS views were generated from formal specs strictly to serve as a visual event generator for the pipeline. |
+| **GCP FinOps Policy, Streaming Ingestion & Cloud Deployment** | **100% Engineered by Author**<br>*(Diego Alejandro Escobar Barahona)* | `<$1/mo` serverless architecture, event-driven BigQuery streaming (`insert_rows_json`), Artifact Registry pruning (`deploy_gcp.ps1`), and Looker Studio dashboard. |
+| **Backend API (`FastAPI`), 3NF Schema & ACID Concurrency** | **Engineered & Specified via SDD ([`specs/`](specs/))**<br>+ *Verified via Automated QA (`smoke_test.py`)* | RESTful endpoints (`routes_pos.py`, `routes_inventory.py`, `routes_analytics.py`), Pydantic validation, RBAC guards, `BEGIN IMMEDIATE` locking, guarded stock updates, and `transaction_uuid` idempotency. |
+| **Operational POS & Warehouse Frontend (`app/static/*.html`, `*.js`, `*.css`)** | **SDD + AI-Assisted Scaffolding, Audited & Integrated by Author**<br>*(Governed by [`spec_05`](specs/spec_05_commit_5_frontend_bi_pos_and_mobile.md))* | Vanilla HTML/CSS/JS single-page interfaces (`/pos` cashier checkout & `/` warehouse aisle audit) consuming the FastAPI REST APIs with client-side cart state, HTTP `409` stock handling, and real-time KPI rendering. |
 
 ---
 

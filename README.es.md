@@ -22,9 +22,8 @@
 </p>
 
 > [!IMPORTANT]
-> **Enfoque 100 % en Ingeniería de Datos y Rol del Simulador Web:**  
-> Este repositorio es un proyecto de **Ingeniería de Datos y Arquitectura Cloud**. Los entregables centrales son el **Data Lakehouse Medallón en Google BigQuery (`ferrostats_bronze` $\to$ `ferrostats_silver` $\to$ `ferrostats_gold`)**, el **pipeline declarativo en Google Dataform SQLX con aserciones de Calidad de Datos**, las **funciones analíticas de ventana en SQL (Pareto 80/20, Burn Rate, DOI, ROP)** y la **arquitectura FinOps de <$1/mes en GCP**.  
-> Dado que un pipeline de ingesta en streaming requiere una fuente transaccional de origen, se generó un simulador web ligero (`/pos` y `/`) mediante **Spec-Driven Development (SDD)** exclusivamente para actuar como **productor sintético de eventos OLTP** hacia BigQuery Bronze.
+> **Alcance End-to-End (Data Lakehouse + Aplicación Operativa POS/Bodega):**  
+> Este repositorio integra un **Data Lakehouse Medallón en Google BigQuery (`ferrostats_bronze` $\to$ `ferrostats_silver` $\to$ `ferrostats_gold`)**, **Google Dataform SQLX + aserciones de Calidad de Datos**, **funciones analíticas de ventana en SQL (Pareto 80/20, Burn Rate, DOI, ROP)** y **gobernanza FinOps `<$1/mes` en GCP**, junto con una capa operativa **Full-Stack (`FastAPI + SQLite WAL + Vanilla HTML/CSS/JS`)** (`/pos` caja mostrador y `/` auditoría de bodega) construida bajo **Spec-Driven Development (SDD)** para generar y transmitir eventos OLTP en vivo hacia BigQuery Bronze.
 
 ---
 
@@ -188,17 +187,17 @@ Al reemplazar instancias persistentes de Cloud SQL (~$25/mes) y Serverless VPC C
 
 ---
 
-## 5. Autoría de Ingeniería y Transparencia en Spec-Driven Development (SDD)
+## 5. Propiedad de Ingeniería y Flujo Spec-Driven Development (SDD)
 
-Para distinguir con total claridad la **propiedad técnica de Ingeniería de Datos** frente al **andamiaje frontend asistido por IA**, la siguiente tabla documenta cómo se construyó cada capa del repositorio:
+Cada capa de la plataforma—desde el Data Lakehouse en GCP hasta el backend en FastAPI y el frontend de POS/Bodega—fue diseñada bajo especificaciones formales ([`specs/`](specs/)) y validada mediante pruebas automatizadas end-to-end:
 
 | Capa / Componente | Propiedad de Ingeniería | Detalles de Implementación |
 |---|---|---|
 | **Arquitectura Medallón en BigQuery (`Bronze` / `Silver` / `Gold`)** | **100 % Diseñado e Implementado por el Autor**<br>*(Diego Alejandro Escobar Barahona)* | Topología de datasets, granularidad de tablas, deduplicación `QUALIFY ROW_NUMBER()` y modelado en Esquema Estrella (`fct_daily_sales`, `mart_inventory_pareto_abc`, `dim_products`). |
 | **DAG Dataform SQLX, Assertions y Funciones de Ventana SQL** | **100 % Implementado por el Autor**<br>*(Diego Alejandro Escobar Barahona)* | Definiciones declarativas `.sqlx`, compuertas de calidad `uniqueKey`/`nonNull`/`rowConditions` y fórmulas analíticas de Pareto 80/20, Burn Rate, DOI y ROP. |
-| **Política FinOps en GCP, Streaming OAuth y Despliegue Cloud** | **100 % Implementado por el Autor**<br>*(Diego Alejandro Escobar Barahona)* | Diseño de costo cero, ingesta REST con tokens OAuth de metadatos (`bigquery_sync.py`), poda de Artifact Registry (`deploy_gcp.ps1`) y reporte en Looker Studio. |
-| **Contratos OLTP, Esquema 3NF y Reglas de Concurrencia ACID** | **Especificado por el Autor vía SDD ([`specs/`](specs/))**<br>+ *Verificado con QA Automatizado (`smoke_test.py`)* | Especificación formal de tablas 3NF, bloqueo `BEGIN IMMEDIATE`, actualización atómica de stock e idempotencia por `transaction_uuid`. |
-| **UI del Simulador Web (`app/static/*.html`, `*.js`, `*.css`)** | **Andamiaje Generado por IA bajo SDD**<br>*(Gobernado por [`spec_05`](specs/spec_05_commit_5_frontend_bi_pos_and_mobile.md))* | Dado que el enfoque del autor es la **Ingeniería de Datos** (no el diseño web frontend), las vistas HTML/CSS/JS se generaron a partir de especificaciones formales exclusivamente para servir como generador visual de eventos hacia el pipeline. |
+| **Política FinOps en GCP, Streaming y Despliegue Cloud** | **100 % Implementado por el Autor**<br>*(Diego Alejandro Escobar Barahona)* | Arquitectura `<$1/mes`, ingesta streaming dirigida por eventos (`insert_rows_json`), poda de Artifact Registry (`deploy_gcp.ps1`) y reporte en Looker Studio. |
+| **Backend API (`FastAPI`), Esquema 3NF y Concurrencia ACID** | **Implementado y Especificado vía SDD ([`specs/`](specs/))**<br>+ *Verificado con QA Automatizado (`smoke_test.py`)* | Endpoints REST (`routes_pos.py`, `routes_inventory.py`, `routes_analytics.py`), validación Pydantic, guardas RBAC, bloqueo `BEGIN IMMEDIATE`, descuento atómico de stock e idempotencia por `transaction_uuid`. |
+| **Frontend Operativo POS y Bodega (`app/static/*.html`, `*.js`, `*.css`)** | **Andamiaje Asistido por IA bajo SDD, Auditado e Integrado por el Autor**<br>*(Gobernado por [`spec_05`](specs/spec_05_commit_5_frontend_bi_pos_and_mobile.md))* | Interfaces SPA en Vanilla HTML/CSS/JS (`/pos` caja mostrador y `/` auditoría de pasillos) consumiendo las APIs REST de FastAPI con estado de carrito, manejo de errores HTTP `409` y renderizado de KPIs en vivo. |
 
 ---
 
