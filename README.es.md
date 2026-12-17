@@ -238,7 +238,7 @@ ferrostats/
 │   └── seeds/                     # Semillas CSV maestras deterministas en inglés (30 SKUs, 6 categorías, 6 proveedores)
 ├── app/
 │   ├── etl/
-│   │   ├── bigquery_sync.py       # Cliente asíncrono de ingesta streaming REST hacia BigQuery Bronze
+│   │   ├── bigquery_sync.py       # Cliente BigQuery Streaming API orientado a eventos (insert_rows_json)
 │   │   └── local_pipeline.py      # Compilador local de Esquema Estrella y 6 aserciones de Calidad de Datos
 │   ├── db/
 │   │   ├── schema_oltp.sql        # DDL de base de datos transaccional en 3NF
