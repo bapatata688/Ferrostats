@@ -278,6 +278,6 @@ python scripts/smoke_test.py
 
 - **Author:** Diego Alejandro Escobar Barahona — *Data Engineer*
 - **Certification:** [Google Cloud Certified — Associate Data Practitioner](https://www.credly.com/badges/e27fea72-5eaf-47ee-a43c-43faa3a8fb10) (Credential ID: `23e3584a246f4c149f26fea03cebcbbb`)
-- **LinkedIn:** [linkedin.com/in/diego-escobar-459256394](https://linkedin.com/in/diego-escobar-459256394)
+- **LinkedIn:** [www.linkedin.com/in/diego-escobar-dev](www.linkedin.com/in/diego-escobar-dev)
 - **Email:** `diegoalejandroescobarahona1@gmail.com`
 - **License:** [MIT License](LICENSE)
