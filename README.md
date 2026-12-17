@@ -22,8 +22,9 @@
 </p>
 
 > [!IMPORTANT]
-> **End-to-End Architecture Scope (Data Lakehouse + Operational POS/Warehouse App):**  
-> This repository combines a **Google Cloud Medallion Data Lakehouse (`ferrostats_bronze` $\to$ `ferrostats_silver` $\to$ `ferrostats_gold`)**, **Google Dataform SQLX + Data Quality assertions**, **analytical SQL window functions (Pareto 80/20, Burn Rate, DOI, ROP)**, and **<$1/mo GCP FinOps** with a full-stack **FastAPI + SQLite WAL + Vanilla HTML/CSS/JS** operational layer (`/pos` cashier checkout & `/` warehouse aisle audit) built under **Spec-Driven Development (SDD)** to generate and stream live OLTP events into BigQuery Bronze.
+> **Project Scope & Engineering Honesty (Aligned with Spec-Driven Development):**  
+> - **Medallion ELT Pipeline (`BigQuery` + `Dataform SQLX`):** Built an event-driven streaming ingestion pipeline (`insert_rows_json`) with UUID idempotency into **7 Bronze** tables, **3 Silver** views deduplicated via window functions with automated data-quality assertions, and **3 Gold** star-schema marts; deployed on **Cloud Run** and the **BigQuery Free Tier** at **<$1/month**.  
+> - **SDD, AI-Assisted SQL & BI:** Defined specs and data contracts (**Spec-Driven Development**) for inventory KPIs (80/20 Pareto ABC, burn rate, days of inventory, reorder point), **validated the AI-assisted SQL window-function models**, and delivered a **3-page Looker Studio** executive dashboard fed by the operational FastAPI + SQLite WAL POS/warehouse app (`/pos` and `/`).
 
 ---
 
@@ -47,7 +48,7 @@
 flowchart TD
     subgraph SOURCE["1. Upstream OLTP Event Producer (Cloud Run Edge — <$1/mo)"]
         SIM["Synthetic Retail Event Producer (/pos & /)\n- Deterministic Seed (180 Sales, 30 SKUs)\n- SQLite WAL BEGIN IMMEDIATE Lock (<50 ms)\n- Guarded Stock Decrement & UUID Idempotency"]
-        STREAM["Async REST Ingestion Client (bigquery_sync.py)\n- Internal GCP Metadata OAuth Token Minting\n- Zero Heavy SDK Bloat (Python urllib.request)"]
+        STREAM["Event-Driven Streaming Client (bigquery_sync.py)\n- BigQuery Streaming API (insert_rows_json)\n- Non-blocking fallback + deterministic row_ids"]
     end
 
     subgraph LAKEHOUSE["2. Google BigQuery Medallion Data Lakehouse (<$1/mo Free Tier)"]
@@ -183,21 +184,21 @@ By replacing persistent Cloud SQL instances (~$25/mo) and Serverless VPC Connect
 | **ADR-02: Virtual Views in Silver vs. Materialized Tables in Gold** | Materializing every intermediate layer duplicates storage and adds latency; querying raw views directly from BI scans excessive bytes per dashboard load. | Configure Silver (`stg_*`) as virtual **Views** (`0 MB` extra storage, always up-to-date) and Gold (`fct_*`, `mart_*`, `dim_*`) as **Materialized Tables** (`<25 MB/mo` scanned by Looker Studio). | Optimal balance between zero intermediate storage bloat and sub-second BI query responsiveness. |
 | **ADR-03: Explicit `ROWS` Framing in 80/20 Pareto Window SQL** | In BigQuery Standard SQL, `SUM(rev) OVER(ORDER BY rev DESC)` defaults to `RANGE`, which merges SKUs with tied revenue into a single jump and distorts ABC cutoffs. | Enforce `ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW` with a deterministic tie-breaker (`ORDER BY revenue_30d_usd DESC, units_sold_30d DESC, product_id ASC`). | Guarantees a strictly monotonic row-by-row cumulative revenue curve across all 30 SKUs. |
 | **ADR-04: Historical Cost Snapshot (`unit_cost_snapshot_usd`)** | Computing historical profit by joining `sale_items` against `products.unit_cost_usd` corrupts past COGS whenever a supplier updates prices (SCD Type 1 overwrite). | Freeze `unit_cost_snapshot_usd` and `unit_price_usd` on each `raw_sale_items` row at checkout time, computing `item_cogs_usd` in Silver from the immutable snapshot. | Preserves 100% accounting accuracy for historical Gross Margin (`30.48%` baseline) regardless of future catalog cost changes. |
-| **ADR-05: Edge SQLite WAL (`BEGIN IMMEDIATE`) + Metadata OAuth Streaming** | Cloud SQL (`~$25/mo`) + Serverless VPC Connector (`~$15/mo`) incur `~$40/mo` in fixed idle costs; standard SQLite `DEFERRED` locks cause `SQLITE_BUSY` deadlocks under concurrency. | Combine in-container SQLite `WAL` (`BEGIN IMMEDIATE` serialization + deterministic startup seed) with asynchronous REST streaming (`bigquery_sync.py`) using GCP Metadata Server OAuth2 tokens. | Achieves `<50 ms` ACID commits at `<$1/mo`. For multi-branch commercial scale, the OLTP layer can evolve to Cloud SQL / AlloyDB + Datastream without changing Silver/Gold SQLX models. |
+| **ADR-05: Edge SQLite WAL (`BEGIN IMMEDIATE`) + Non-Blocking Streaming** | Cloud SQL (`~$25/mo`) + Serverless VPC Connector (`~$15/mo`) incur `~$40/mo` in fixed idle costs; standard SQLite `DEFERRED` locks cause `SQLITE_BUSY` deadlocks under concurrency. | Combine in-container SQLite `WAL` (`BEGIN IMMEDIATE` serialization + deterministic startup seed) with non-blocking event-driven streaming (`bigquery_sync.py` via `insert_rows_json`) using Cloud Run ADC credentials. | Achieves `<50 ms` ACID commits at `<$1/mo`. For multi-branch commercial scale, the OLTP layer can evolve to Cloud SQL / AlloyDB + Datastream without changing Silver/Gold SQLX models. |
 
 ---
 
-## 5. Engineering Ownership & Spec-Driven Development (SDD) Workflow
+## 5. Engineering Ownership & Spec-Driven Development (SDD) Honesty
 
-Every layer of the platform—from the GCP Data Lakehouse to the FastAPI backend and POS/Warehouse frontend—was designed and governed through formal specifications ([`specs/`](specs/)) and end-to-end automated verification:
+Every layer of the platform was governed by formal specifications ([`specs/`](specs/)) and validated end-to-end, clearly distinguishing **human architectural ownership** from **AI-assisted implementation**:
 
 | Layer / Component | Engineering Ownership | Implementation Details |
 |---|---|---|
-| **BigQuery Medallion Architecture (`Bronze` / `Silver` / `Gold`)** | **100% Designed & Engineered by Author**<br>*(Diego Alejandro Escobar Barahona)* | Dataset topology, table grains, `QUALIFY ROW_NUMBER()` deduplication, and Star Schema modeling (`fct_daily_sales`, `mart_inventory_pareto_abc`, `dim_products`). |
-| **Dataform SQLX DAG, Assertions & Analytical Window SQL** | **100% Engineered by Author**<br>*(Diego Alejandro Escobar Barahona)* | Declarative `.sqlx` definitions, `uniqueKey`/`nonNull`/`rowConditions` quality gates, and 80/20 Pareto / Burn Rate / DOI / ROP window formulas. |
-| **GCP FinOps Policy, Streaming Ingestion & Cloud Deployment** | **100% Engineered by Author**<br>*(Diego Alejandro Escobar Barahona)* | `<$1/mo` serverless architecture, event-driven BigQuery streaming (`insert_rows_json`), Artifact Registry pruning (`deploy_gcp.ps1`), and Looker Studio dashboard. |
-| **Backend API (`FastAPI`), 3NF Schema & ACID Concurrency** | **Engineered & Specified via SDD ([`specs/`](specs/))**<br>+ *Verified via Automated QA (`smoke_test.py`)* | RESTful endpoints (`routes_pos.py`, `routes_inventory.py`, `routes_analytics.py`), Pydantic validation, RBAC guards, `BEGIN IMMEDIATE` locking, guarded stock updates, and `transaction_uuid` idempotency. |
-| **Operational POS & Warehouse Frontend (`app/static/*.html`, `*.js`, `*.css`)** | **SDD + AI-Assisted Scaffolding, Audited & Integrated by Author**<br>*(Governed by [`spec_05`](specs/spec_05_commit_5_frontend_bi_pos_and_mobile.md))* | Vanilla HTML/CSS/JS single-page interfaces (`/pos` cashier checkout & `/` warehouse aisle audit) consuming the FastAPI REST APIs with client-side cart state, HTTP `409` stock handling, and real-time KPI rendering. |
+| **Specs, Data Contracts & Medallion Architecture** | **Defined by Author**<br>*(Diego Alejandro Escobar Barahona)* | Dataset topology (`7 Bronze`, `3 Silver`, `3 Gold`), table grains, SDD specifications (`specs/`), and KPI business formulas (80/20 Pareto ABC, Burn Rate, DOI, ROP). |
+| **Dataform SQLX Models & Window-Function SQL** | **AI-Assisted SQL, Validated & Audited by Author**<br>*(Governed by SDD & Data Quality Assertions)* | Author defined the schemas, deduplication rules (`QUALIFY ROW_NUMBER()`), and `ROWS BETWEEN` framing; validated the AI-assisted `.sqlx` queries against BigQuery (`US`) and automated `uniqueKey`/`nonNull`/`rowConditions` assertions. |
+| **GCP FinOps (`<$1/mo`), Cloud Run & Looker Studio BI** | **Engineered & Delivered by Author**<br>*(Diego Alejandro Escobar Barahona)* | Serverless scale-to-zero deployment (`deploy_gcp.ps1`), Artifact Registry pruning (`<0.3 GB`), BigQuery Free Tier governance, and the 3-page Looker Studio executive dashboard. |
+| **Backend API (`FastAPI`), 3NF Schema & ACID Concurrency** | **Specified via SDD + AI-Assisted, Verified by Author**<br>+ *Automated QA (`smoke_test.py`)* | REST endpoints (`routes_pos.py`, `routes_inventory.py`, `routes_analytics.py`), Pydantic validation, RBAC guards, `BEGIN IMMEDIATE` locking, guarded stock updates, and `transaction_uuid` idempotency. |
+| **Operational POS & Warehouse Frontend (`app/static/*.html`, `*.js`, `*.css`)** | **SDD + AI-Assisted Scaffolding, Audited & Integrated by Author**<br>*(Governed by [`spec_05`](specs/spec_05_commit_5_frontend_bi_pos_and_mobile.md))* | Vanilla HTML/CSS/JS single-page interfaces (`/pos` cashier checkout & `/` warehouse aisle audit) consuming the FastAPI REST APIs with cart state, HTTP `409` handling, and real-time KPI rendering. |
 
 ---
 
