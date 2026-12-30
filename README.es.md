@@ -1,11 +1,11 @@
-# FERROSTATS — Data Lakehouse Medallón en Google Cloud (BigQuery + Dataform SQLX) y Pipeline de Ingesta Streaming
+# FERROSTATS — Data Lakehouse Medallion en Google Cloud (BigQuery + Dataform SQLX) y Pipeline de Ingesta Streaming
 
 <p align="center">
   <img src="assets/logo.png" alt="Logo de FERROSTATS" width="200" />
 </p>
 
 <p align="center">
-  <strong>Proyecto de Portafolio de Ingeniería de Datos: Data Lakehouse Medallón Automatizado (Bronze / Silver / Gold) en Google BigQuery, Orquestación Declarativa SQLX con Google Dataform, Modelado Analítico con Funciones de Ventana (Pareto 80/20, DOI, ROP) y Gobernanza FinOps de &lt;$1/mes.</strong>
+  <strong>Proyecto de Portafolio de Ingeniería de Datos: Data Lakehouse Medallion Automatizado (Bronze / Silver / Gold) en Google BigQuery, Orquestación Declarativa SQLX con Google Dataform, Modelado Analítico con Funciones de Ventana (Pareto 80/20, DOI, ROP) y Gobernanza FinOps de &lt;$1/mes.</strong>
 </p>
 
 <p align="center">
@@ -23,8 +23,8 @@
 
 > [!IMPORTANT]
 > **Alcance del Proyecto y Honestidad de Ingeniería (Alineado con Spec-Driven Development):**  
-> - **Pipeline ELT Medallón (`BigQuery` + `Dataform SQLX`):** Construí un pipeline ELT Medallón en BigQuery y Dataform (SQLX) con ingesta streaming orientada a eventos (`insert_rows_json`) e idempotencia UUID hacia **7 tablas Bronze**, **3 vistas Silver** deduplicadas con funciones de ventana y aserciones automatizadas de calidad de datos, y **3 marts Gold** en esquema estrella; desplegado en **Cloud Run** y **BigQuery Free Tier** a **<$1/mes**.  
-> - **SDD, SQL Asistido por IA y BI:** Definí especificaciones y contratos de datos (**Spec-Driven Development**) para KPIs de inventario (Pareto ABC 80/20, *burn rate*, días de inventario, punto de reorden), **validé los modelos SQL asistidos por IA** y entregué un **dashboard ejecutivo de 3 páginas en Looker Studio** alimentado por la app operativa FastAPI + SQLite WAL (`/pos` y `/`).
+> - **Pipeline ELT Medallion (`BigQuery` + `Dataform SQLX`):** Construí un pipeline ELT Medallion en BigQuery y Dataform (SQLX) con ingesta streaming orientada a eventos (`insert_rows_json`) e idempotencia UUID hacia **7 tablas Bronze**, **3 vistas Silver** deduplicadas con funciones de ventana y aserciones automatizadas de calidad de datos, y **3 marts Gold** en esquema estrella; desplegado en **Cloud Run** y **BigQuery Free Tier** a **<$1/mes**.  
+> - **SDD, SQL Asistido por IA y BI:** Definí **7 especificaciones (`spec_01`–`spec_07`)** y contratos de datos (**Spec-Driven Development**), establecí **4 KPIs de inventario** (Pareto ABC 80/20, *burn rate*, días de inventario, punto de reorden), **validé los modelos SQL asistidos por IA** y entregué un **dashboard ejecutivo de 3 páginas en Looker Studio** alimentado por la app operativa FastAPI + SQLite WAL (`/pos` y `/`).
 
 ---
 
@@ -84,15 +84,15 @@ flowchart TD
 
 ---
 
-## 2. Ingeniería del Data Lakehouse Medallón en Google BigQuery y Dataform
+## 2. Ingeniería del Data Lakehouse Medallion en Google BigQuery y Dataform
 
-El núcleo del proyecto reside en [`dataform/`](dataform/) y [`app/etl/`](app/etl/), implementando una arquitectura Medallón de tres capas orquestada mediante **SQLX** declarativo:
+El núcleo del proyecto reside en [`dataform/`](dataform/) y [`app/etl/`](app/etl/), implementando una arquitectura Medallion de tres capas orquestada mediante **SQLX** declarativo:
 
 ### 2.1 Desglose de Capas (`Bronze` $\to$ `Silver` $\to$ `Gold`)
 
 | Capa | Dataset en BigQuery | Objeto y Tipo | Granularidad y Transformaciones | Aserciones de Calidad (`ferrostats_assertions`) |
 |---|---|---|---|---|
-| **Bronze** | `ferrostats_bronze` | `raw_sales`<br>`raw_sale_items`<br>`raw_products`<br>`raw_categories`<br>`raw_suppliers`<br>`raw_inventory_movements`<br>`raw_users`<br>*(7 Tablas Crudas)* | Tablas de aterrizaje *append-only* pobladas vía streaming REST ([`bigquery_sync.py`](app/etl/bigquery_sync.py)) y carga por lotes ([`sync_sqlite_to_bigquery.py`](scripts/sync_sqlite_to_bigquery.py)). Preserva *snapshots* históricos de costo y precio. | Validación de esquema en la ingesta. |
+| **Bronze** | `ferrostats_bronze` | `raw_sales`<br>`raw_sale_items`<br>`raw_products`<br>`raw_categories`<br>`raw_suppliers`<br>`raw_inventory_movements`<br>`raw_users`<br>*(7 Tablas Crudas)* | Tablas de aterrizaje *append-only* pobladas mediante el SDK de Python de Google Cloud BigQuery (`insert_rows_json` / Streaming API en [`bigquery_sync.py`](app/etl/bigquery_sync.py)) con credenciales ADC y carga por lotes ([`sync_sqlite_to_bigquery.py`](scripts/sync_sqlite_to_bigquery.py)). Preserva *snapshots* históricos de costo y precio. | Validación de esquema en la ingesta. |
 | **Silver** | `ferrostats_silver` | [`stg_sales.sqlx`](dataform/definitions/silver/stg_sales.sqlx)<br>*(Vista)* | 1 fila por `sale_id`. Casteo de tipos (`INT64`, `FLOAT64`, `TIMESTAMP`), extracción de `date_key`, cálculo de margen neto y deduplicación de streaming vía `QUALIFY ROW_NUMBER() OVER (PARTITION BY sale_id ORDER BY sale_timestamp DESC) = 1`. | `uniqueKey: ["sale_id"]`<br>`nonNull: ["sale_id", "transaction_uuid", "sale_timestamp", "total_amount_usd"]`<br>`rowConditions: ["total_amount_usd >= 0", "total_cost_usd >= 0"]` |
 | **Silver** | `ferrostats_silver` | [`stg_sale_items.sqlx`](dataform/definitions/silver/stg_sale_items.sqlx)<br>*(Vista)* | 1 fila por `sale_item_id`. Calcula el COGS histórico por línea (`quantity * unit_cost_snapshot_usd`) y la utilidad bruta (`subtotal_usd - item_cogs_usd`) con deduplicación `QUALIFY ROW_NUMBER()`. | `uniqueKey: ["sale_item_id"]`<br>`nonNull: ["sale_item_id", "sale_id", "product_id", "quantity"]`<br>`rowConditions: ["quantity > 0", "subtotal_usd >= 0"]` |
 | **Silver** | `ferrostats_silver` | [`stg_products.sqlx`](dataform/definitions/silver/stg_products.sqlx)<br>*(Vista)* | 1 fila por `product_id`. Cruza `raw_products` con `raw_categories` y `raw_suppliers` deduplicados, calcula el margen unitario y estandariza `stock_status` (`OUT_OF_STOCK`, `LOW_STOCK`, `OPTIMAL`). | `uniqueKey: ["product_id"]`<br>`nonNull: ["product_id", "sku", "product_name", "unit_cost_usd", "unit_price_usd"]`<br>`rowConditions: ["unit_cost_usd > 0", "unit_price_usd >= unit_cost_usd", "current_stock >= 0"]` |
@@ -164,16 +164,16 @@ Cuando `current_stock <= min_stock`, la fórmula dimensiona automáticamente el 
 - **Idempotencia por UUID (`transaction_uuid`):** Cada venta requiere un `transaction_uuid` único generado por el cliente. Si ocurre un reintento de red con el mismo UUID, el servidor responde `HTTP 200 OK` con `Idempotent-Replay: true` sin descontar stock dos veces ni duplicar eventos hacia BigQuery.
 
 ### 4.2 Arquitectura FinOps de Ultra-Bajo Costo (<$1/mes) en GCP ([`finops/gcp_free_tier_policy.json`](finops/gcp_free_tier_policy.json))
-Al reemplazar instancias persistentes de Cloud SQL (~$25/mes) y Serverless VPC Connectors (~$15/mes) por contenedores *scale-to-zero* en Cloud Run, tokens OAuth del servidor de metadatos y el Free Tier de BigQuery, la plataforma ahorra **~$40/mes** y opera a **<$1/mes**:
+Al reemplazar instancias persistentes de Cloud SQL y Serverless VPC Connectors por contenedores *scale-to-zero* en Cloud Run, credenciales ADC en Cloud Run y el Free Tier de BigQuery, la plataforma opera a **<$1/mes**:
 
 | Servicio de GCP | Límite Always Free Tier | Huella de FERROSTATS | Costo Estimado |
 |---|---|---|:---:|
 | **Google BigQuery** | 10 GB almacenamiento + 1 TB escaneo / mes | < 50 MB almacenamiento + < 25 MB escaneo / mes (tablas Gold pre-agregadas) | **$0.00 USD** |
 | **Google Dataform** | Repositorios y workspaces SQLX gratuitos | 1 repositorio (`ferrostats-pipeline`) | **$0.00 USD** |
 | **Google Looker Studio** | Reportes BI y conector nativo gratuitos | Dashboard de 3 páginas conectado a `ferrostats_gold` | **$0.00 USD** |
-| **Google Cloud Run** | 2M peticiones + 360,000 vCPU-seg / mes | ~15,000 req/mes (`--min-instances 0`, `<3 s` arranque en frío) | **$0.00 USD** |
+| **Google Cloud Run** | 2M peticiones + 360,000 vCPU-seg / mes | Uso de portafolio / bajo tráfico (`--min-instances 0`, `<3 s` arranque en frío) | **$0.00 USD** |
 | **Google Artifact Registry** | 0.5 GB almacenamiento de contenedores / mes | Mantenido `< 0.3 GB` mediante poda automática de *digests* en `deploy_gcp.ps1` | **<$0.10 USD** |
-| **Cloud SQL y VPC Connectors** | *Prohibidos (Facturación fija por hora)* | Reemplazados por SQLite WAL en el borde + streaming REST con IAM metadata | **$0.00 USD** |
+| **Cloud SQL y VPC Connectors** | *Prohibidos (Facturación fija por hora)* | Reemplazados por SQLite WAL en el borde + streaming vía BigQuery Python SDK (ADC) | **$0.00 USD** |
 | **Costo Mensual Total de la Plataforma** | **Always Free Tier + Mínimo de Registry** | **Lakehouse End-to-End + BI + Productor en el Borde** | **<$1/mes** |
 
 ### 4.3 Decisiones Arquitectónicas Clave y Trade-offs de Ingeniería (ADR)
@@ -194,7 +194,7 @@ Cada capa de la plataforma estuvo gobernada por especificaciones formales ([`spe
 
 | Capa / Componente | Propiedad de Ingeniería | Detalles de Implementación |
 |---|---|---|
-| **Especificaciones, Contratos de Datos y Arquitectura Medallón** | **Definido por el Autor**<br>*(Diego Alejandro Escobar Barahona)* | Topología de datasets (`7 Bronze`, `3 Silver`, `3 Gold`), granularidad de tablas, especificaciones SDD (`specs/`) y fórmulas de negocio (Pareto ABC 80/20, Burn Rate, DOI, ROP). |
+| **Especificaciones, Contratos de Datos y Arquitectura Medallion** | **Definido por el Autor**<br>*(Diego Alejandro Escobar Barahona)* | Topología de datasets (`7 Bronze`, `3 Silver`, `3 Gold`), granularidad de tablas, especificaciones SDD (`specs/`) y fórmulas de negocio (Pareto ABC 80/20, Burn Rate, DOI, ROP). |
 | **Modelos Dataform SQLX y Funciones de Ventana SQL** | **SQL Asistido por IA, Validado y Auditado por el Autor**<br>*(Gobernado por SDD y Aserciones DQ)* | El autor definió esquemas, reglas de deduplicación (`QUALIFY ROW_NUMBER()`) y marcos `ROWS BETWEEN`; validó las consultas `.sqlx` asistidas por IA contra BigQuery (`US`) y las aserciones automáticas `uniqueKey`/`nonNull`/`rowConditions`. |
 | **FinOps GCP (`<$1/mes`), Cloud Run y Looker Studio BI** | **Implementado y Entregado por el Autor**<br>*(Diego Alejandro Escobar Barahona)* | Despliegue *scale-to-zero* (`deploy_gcp.ps1`), poda de Artifact Registry (`<0.3 GB`), gobernanza BigQuery Free Tier y el dashboard ejecutivo de 3 páginas en Looker Studio. |
 | **Backend API (`FastAPI`), Esquema 3NF y Concurrencia ACID** | **Especificado vía SDD + Asistido por IA, Verificado por el Autor**<br>+ *QA Automatizado (`smoke_test.py`)* | Endpoints REST (`routes_pos.py`, `routes_inventory.py`, `routes_analytics.py`), validación Pydantic, guardas RBAC, bloqueo `BEGIN IMMEDIATE`, descuento atómico de stock e idempotencia por `transaction_uuid`. |
@@ -206,7 +206,7 @@ Cada capa de la plataforma estuvo gobernada por especificaciones formales ([`spe
 
 | Etapa del Pipeline | Vista Técnica |
 |---|---|
-| **1. Google Cloud Dataform (DAG SQLX)**<br>*Grafo Medallón compilado (`raw_*` $\to$ `stg_*` $\to$ Marts Gold y aserciones de calidad)* | ![Dataform Console](assets/capturas/compiled_dag.png) |
+| **1. Google Cloud Dataform (DAG SQLX)**<br>*Grafo Medallion compilado (`raw_*` $\to$ `stg_*` $\to$ Marts Gold y aserciones de calidad)* | ![Dataform Console](assets/capturas/compiled_dag.png) |
 | **2. Google BigQuery Data Warehouse**<br>*`ferrostats_bronze` (7 tablas crudas), `ferrostats_silver` (3 vistas) y `ferrostats_gold` (3 Marts Estrella)* | ![BigQuery Console](assets/capturas/datasets_bigquery.png) |
 | **3. Looker Studio BI — Página 1 (Tabla de Hechos)**<br>*Alimentado por `ferrostats_gold.fct_daily_sales`: Ingresos, COGS y evolución de margen bruto* | ![Looker Page 1](assets/capturas/looker_studio_1.png) |
 | **4. Looker Studio BI — Página 2 (Pareto y DOI)**<br>*Alimentado por `ferrostats_gold.mart_inventory_pareto_abc`: Matriz ABC 80/20, Burn Rate y DOI* | ![Looker Page 2](assets/capturas/looker_studio_2.png) |
@@ -220,7 +220,7 @@ Cada capa de la plataforma estuvo gobernada por especificaciones formales ([`spe
 
 ```text
 ferrostats/
-├── dataform/                      # [NÚCLEO] Pipeline Medallón en Google Cloud Dataform (SQLX)
+├── dataform/                      # [NÚCLEO] Pipeline Medallion en Google Cloud Dataform (SQLX)
 │   ├── definitions/
 │   │   ├── sources/               # 7 declaraciones de fuentes BigQuery Bronze (sources.js)
 │   │   ├── silver/                # 3 vistas Silver + aserciones DQ (stg_sales, stg_sale_items, stg_products)
@@ -279,6 +279,6 @@ python scripts/smoke_test.py
 
 - **Autor:** Diego Alejandro Escobar Barahona — *Data Engineer*
 - **Certificación:** [Google Cloud Certified — Associate Data Practitioner](https://www.credly.com/badges/e27fea72-5eaf-47ee-a43c-43faa3a8fb10) (Credential ID: `23e3584a246f4c149f26fea03cebcbbb`)
-- **LinkedIn:** [linkedin.com/in/diego-escobar-459256394](https://linkedin.com/in/diego-escobar-459256394)
+- **LinkedIn:** [linkedin.com/in/diego-escobar-dev](https://www.linkedin.com/in/diego-escobar-dev)
 - **Correo Electrónico:** `diegoalejandroescobarahona1@gmail.com`
 - **Licencia:** [Licencia MIT](LICENSE)

@@ -24,7 +24,7 @@
 > [!IMPORTANT]
 > **Project Scope & Engineering Honesty (Aligned with Spec-Driven Development):**  
 > - **Medallion ELT Pipeline (`BigQuery` + `Dataform SQLX`):** Built an event-driven streaming ingestion pipeline (`insert_rows_json`) with UUID idempotency into **7 Bronze** tables, **3 Silver** views deduplicated via window functions with automated data-quality assertions, and **3 Gold** star-schema marts; deployed on **Cloud Run** and the **BigQuery Free Tier** at **<$1/month**.  
-> - **SDD, AI-Assisted SQL & BI:** Defined specs and data contracts (**Spec-Driven Development**) for inventory KPIs (80/20 Pareto ABC, burn rate, days of inventory, reorder point), **validated the AI-assisted SQL window-function models**, and delivered a **3-page Looker Studio** executive dashboard fed by the operational FastAPI + SQLite WAL POS/warehouse app (`/pos` and `/`).
+> - **SDD, AI-Assisted SQL & BI:** Defined **7 specifications (`spec_01`–`spec_07`)** and data contracts (**Spec-Driven Development**), established **4 inventory KPIs** (80/20 Pareto ABC, burn rate, days of inventory, reorder point), **validated the AI-assisted SQL window-function models**, and delivered a **3-page Looker Studio** executive dashboard fed by the operational FastAPI + SQLite WAL POS/warehouse app (`/pos` and `/`).
 
 ---
 
@@ -92,7 +92,7 @@ The core of the project resides in [`dataform/`](dataform/) and [`app/etl/`](app
 
 | Layer | BigQuery Dataset | Object Name & Type | Grain & Transformations | Data Quality Assertions (`ferrostats_assertions`) |
 |---|---|---|---|---|
-| **Bronze** | `ferrostats_bronze` | `raw_sales`<br>`raw_sale_items`<br>`raw_products`<br>`raw_categories`<br>`raw_suppliers`<br>`raw_inventory_movements`<br>`raw_users`<br>*(7 Raw Tables)* | Append-only landing tables populated via REST streaming ([`bigquery_sync.py`](app/etl/bigquery_sync.py)) and batch sync ([`sync_sqlite_to_bigquery.py`](scripts/sync_sqlite_to_bigquery.py)). Preserves immutable historical cost/price snapshots. | Schema enforcement on ingestion. |
+| **Bronze** | `ferrostats_bronze` | `raw_sales`<br>`raw_sale_items`<br>`raw_products`<br>`raw_categories`<br>`raw_suppliers`<br>`raw_inventory_movements`<br>`raw_users`<br>*(7 Raw Tables)* | Append-only landing tables populated via the Google Cloud BigQuery Python SDK (`insert_rows_json` / Streaming API in [`bigquery_sync.py`](app/etl/bigquery_sync.py)) with ADC credentials and batch sync ([`sync_sqlite_to_bigquery.py`](scripts/sync_sqlite_to_bigquery.py)). Preserves immutable historical cost/price snapshots. | Schema enforcement on ingestion. |
 | **Silver** | `ferrostats_silver` | [`stg_sales.sqlx`](dataform/definitions/silver/stg_sales.sqlx)<br>*(View)* | 1 row per `sale_id`. Type casting (`INT64`, `FLOAT64`, `TIMESTAMP`), `date_key` extraction, net margin derivation, and streaming deduplication via `QUALIFY ROW_NUMBER() OVER (PARTITION BY sale_id ORDER BY sale_timestamp DESC) = 1`. | `uniqueKey: ["sale_id"]`<br>`nonNull: ["sale_id", "transaction_uuid", "sale_timestamp", "total_amount_usd"]`<br>`rowConditions: ["total_amount_usd >= 0", "total_cost_usd >= 0"]` |
 | **Silver** | `ferrostats_silver` | [`stg_sale_items.sqlx`](dataform/definitions/silver/stg_sale_items.sqlx)<br>*(View)* | 1 row per `sale_item_id`. Computes historical line COGS (`quantity * unit_cost_snapshot_usd`) and line gross profit (`subtotal_usd - item_cogs_usd`) with `QUALIFY ROW_NUMBER()` deduplication. | `uniqueKey: ["sale_item_id"]`<br>`nonNull: ["sale_item_id", "sale_id", "product_id", "quantity"]`<br>`rowConditions: ["quantity > 0", "subtotal_usd >= 0"]` |
 | **Silver** | `ferrostats_silver` | [`stg_products.sqlx`](dataform/definitions/silver/stg_products.sqlx)<br>*(View)* | 1 row per `product_id`. Joins `raw_products` with deduplicated `raw_categories` and `raw_suppliers`, computes unit margin, and standardizes `stock_status` (`OUT_OF_STOCK`, `LOW_STOCK`, `OPTIMAL`). | `uniqueKey: ["product_id"]`<br>`nonNull: ["product_id", "sku", "product_name", "unit_cost_usd", "unit_price_usd"]`<br>`rowConditions: ["unit_cost_usd > 0", "unit_price_usd >= unit_cost_usd", "current_stock >= 0"]` |
@@ -164,16 +164,16 @@ When `current_stock <= min_stock`, the formula automatically scales the replenis
 - **UUID Idempotency Replay:** Every transaction requires a client `transaction_uuid`. Retrying a committed UUID returns `HTTP 200 OK` with `Idempotent-Replay: true` without double-decrementing stock or emitting duplicate rows to BigQuery.
 
 ### 4.2 Ultra-Low-Cost (<$1/mo) GCP FinOps Architecture ([`finops/gcp_free_tier_policy.json`](finops/gcp_free_tier_policy.json))
-By replacing persistent Cloud SQL instances (~$25/mo) and Serverless VPC Connectors (~$15/mo) with scale-to-zero Cloud Run containers, metadata OAuth tokens, and BigQuery Free Tier datasets, the platform saves **~$40/month** and runs at **<$1/mo**:
+By replacing persistent Cloud SQL instances and Serverless VPC Connectors with scale-to-zero Cloud Run containers, Cloud Run ADC credentials, and BigQuery Free Tier datasets, the platform operates at **<$1/mo**:
 
 | GCP Service | Always Free Tier Limit | FERROSTATS Footprint | Estimated Cost |
 |---|---|---|:---:|
 | **Google BigQuery** | 10 GB storage + 1 TB query scan / mo | < 50 MB storage + < 25 MB scan / mo (pre-aggregated Gold tables) | **$0.00 USD** |
 | **Google Dataform** | Free SQLX repositories & workspaces | 1 repository (`ferrostats-pipeline`) | **$0.00 USD** |
 | **Google Looker Studio** | Free BI reporting & native connector | 3-page dashboard connected to `ferrostats_gold` | **$0.00 USD** |
-| **Google Cloud Run** | 2M requests + 360,000 vCPU-sec / mo | ~15,000 req/mo (`--min-instances 0`, `<3 s` cold start) | **$0.00 USD** |
+| **Google Cloud Run** | 2M requests + 360,000 vCPU-sec / mo | Portfolio / low-traffic footprint (`--min-instances 0`, `<3 s` cold start) | **$0.00 USD** |
 | **Google Artifact Registry** | 0.5 GB container storage / mo | Kept `< 0.3 GB` via automated image digest pruning in `deploy_gcp.ps1` | **<$0.10 USD** |
-| **Cloud SQL & VPC Connectors** | *Prohibited (Fixed hourly billing)* | Replaced by edge SQLite WAL + IAM metadata REST streaming | **$0.00 USD** |
+| **Cloud SQL & VPC Connectors** | *Prohibited (Fixed hourly billing)* | Replaced by edge SQLite WAL + BigQuery Python SDK streaming (ADC) | **$0.00 USD** |
 | **Total Monthly Platform Cost** | **Always Free Tier + Minimal Registry Overhead** | **End-to-end Lakehouse + BI + Edge Producer** | **<$1/mo** |
 
 ### 4.3 Key Architectural Decisions & Engineering Trade-offs (ADR)
@@ -279,6 +279,6 @@ python scripts/smoke_test.py
 
 - **Author:** Diego Alejandro Escobar Barahona — *Data Engineer*
 - **Certification:** [Google Cloud Certified — Associate Data Practitioner](https://www.credly.com/badges/e27fea72-5eaf-47ee-a43c-43faa3a8fb10) (Credential ID: `23e3584a246f4c149f26fea03cebcbbb`)
-- **LinkedIn:** [www.linkedin.com/in/diego-escobar-dev](www.linkedin.com/in/diego-escobar-dev)
+- **LinkedIn:** [linkedin.com/in/diego-escobar-dev](https://www.linkedin.com/in/diego-escobar-dev)
 - **Email:** `diegoalejandroescobarahona1@gmail.com`
 - **License:** [MIT License](LICENSE)
